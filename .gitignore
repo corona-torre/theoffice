@@ -1,0 +1,76 @@
+# ── Secretos / entorno ─────────────────────────────────────
+# Nunca versionar credenciales reales. Solo .env.example.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Certificados TLS de Traefik (contienen llaves privadas)
+traefik/acme.json
+**/acme.json
+
+# ── Herramientas de IA / configuración local de agentes ────
+.claude/
+CLAUDE.local.md
+.cursor/
+.aider*
+
+# ── Dependencias ───────────────────────────────────────────
+node_modules/
+**/node_modules/
+.pnpm-store/
+.npm/
+.yarn/
+
+# ── Builds ─────────────────────────────────────────────────
+dist/
+**/dist/
+build/
+.next/
+**/.next/
+out/
+**/out/
+*.tsbuildinfo
+next-env.d.ts
+
+# ── Datos generados en runtime ─────────────────────────────
+# Proyectos generados por los agentes: son salida del sistema, no código fuente.
+workspaces/*
+!workspaces/.gitkeep
+
+# Dumps de base de datos
+backups/*
+!backups/.gitkeep
+*.sql.gz
+*.dump
+
+# ── Logs ───────────────────────────────────────────────────
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── Tests / cobertura ──────────────────────────────────────
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# ── SO ─────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Editores ───────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

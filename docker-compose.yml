@@ -1,0 +1,113 @@
+networks:
+  internal:
+    name: theoffice_internal
+  proxy:
+    external: true
+    name: marketplace_marketplace   # Traefik ya corriendo en este servidor
+
+volumes:
+  postgres_data:
+  redis_data:
+
+services:
+  # ── Data Layer ─────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    networks:
+      - internal
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./services/orchestrator/src/db/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    networks:
+      - internal
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Core Services ──────────────────────────────────────────────
+  orchestrator:
+    build:
+      context: .
+      dockerfile: services/orchestrator/Dockerfile
+    restart: always
+    networks:
+      - internal
+      - proxy
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file: .env
+    volumes:
+      - ./config:/app/config:ro
+      - ./workspaces:/opt/theoffice/workspaces
+      - /var/run/docker.sock:/var/run/docker.sock
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=marketplace_marketplace"
+      # WebSocket /ws → orchestrator (prioridad alta)
+      - "traefik.http.routers.theoffice-ws.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/ws`)"
+      - "traefik.http.routers.theoffice-ws.entrypoints=websecure"
+      - "traefik.http.routers.theoffice-ws.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.theoffice-ws.priority=100"
+      - "traefik.http.services.theoffice-ws.loadbalancer.server.port=3001"
+
+  discord-bot:
+    build:
+      context: .
+      dockerfile: services/discord-bot/Dockerfile
+    restart: always
+    networks:
+      - internal
+    depends_on:
+      orchestrator:
+        condition: service_started
+    env_file: .env
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+    restart: always
+    networks:
+      - internal
+      - proxy
+    depends_on:
+      orchestrator:
+        condition: service_started
+    env_file: .env
+    environment:
+      - ORCHESTRATOR_URL=http://orchestrator:3001
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=marketplace_marketplace"
+      # Dashboard UI + API proxy
+      - "traefik.http.routers.theoffice.rule=Host(`${APP_DOMAIN}`)"
+      - "traefik.http.routers.theoffice.entrypoints=websecure"
+      - "traefik.http.routers.theoffice.tls.certresolver=letsencrypt"
+      - "traefik.http.services.theoffice.loadbalancer.server.port=3000"
+      # HTTP → HTTPS redirect
+      - "traefik.http.routers.theoffice-http.rule=Host(`${APP_DOMAIN}`)"
+      - "traefik.http.routers.theoffice-http.entrypoints=web"
+      - "traefik.http.routers.theoffice-http.middlewares=redirect-to-https"
+      - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
